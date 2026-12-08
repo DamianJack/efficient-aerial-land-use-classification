@@ -1,0 +1,86 @@
+{
+  "baseline": {
+    "test_accuracy": 0.9844444444444445,
+    "parameters": 11181642,
+    "tensor_bytes": 44765128,
+    "macs_per_image": 1813566464
+  },
+  "students": [
+    {
+      "width": 0.5,
+      "best_validation_accuracy": 0.9614814814814815,
+      "fp32": {
+        "test_accuracy": 0.9602469135802469,
+        "accuracy_change_percentage_points": -2.4197530864197514,
+        "parameters": 2801450,
+        "tensor_bytes": 11225160,
+        "checkpoint_bytes": 11266699,
+        "macs_per_image": 482896384,
+        "parameter_reduction_percent": 74.9459873603537,
+        "mac_reduction_percent": 73.37310798442289
+      },
+      "int8": {
+        "validation_accuracy": 0.9614814814814815,
+        "test_accuracy": 0.9604938271604938,
+        "calibration_images": 4050,
+        "accuracy_change_percentage_points": -2.395061728395065,
+        "tensor_bytes": 14021760,
+        "checkpoint_bytes": 15612442,
+        "artifact_size_reduction_vs_fp32_percent": -38.57157273838592
+      }
+    },
+    {
+      "width": 0.25,
+      "best_validation_accuracy": 0.957037037037037,
+      "fp32": {
+        "test_accuracy": 0.957283950617284,
+        "accuracy_change_percentage_points": -2.716049382716046,
+        "parameters": 703386,
+        "tensor_bytes": 2823304,
+        "checkpoint_bytes": 2864907,
+        "macs_per_image": 135476480,
+        "parameter_reduction_percent": 93.7094569831515,
+        "mac_reduction_percent": 92.52983098831717
+      },
+      "int8": {
+        "validation_accuracy": 0.957283950617284,
+        "test_accuracy": 0.9565432098765432,
+        "calibration_images": 4050,
+        "accuracy_change_percentage_points": -2.790123456790128,
+        "tensor_bytes": 3524240,
+        "checkpoint_bytes": 5115020,
+        "artifact_size_reduction_vs_fp32_percent": -78.54052505020232
+      }
+    }
+  ],
+  "experiment": {
+    "input_size": 224,
+    "classes": [
+      "AnnualCrop",
+      "Forest",
+      "HerbaceousVegetation",
+      "Highway",
+      "Industrial",
+      "Pasture",
+      "PermanentCrop",
+      "Residential",
+      "River",
+      "SeaLake"
+    ],
+    "split_seed": 42,
+    "batch_size": 64,
+    "num_workers": 2,
+    "widths": [
+      0.5,
+      0.25
+    ],
+    "epochs": 15,
+    "learning_rate": 0.001,
+    "temperature": 4.0,
+    "alpha": 0.5,
+    "seed": 42,
+    "quantization": "static int8; validation-set calibration",
+    "calibration_batches": "all",
+    "backend": "TorchAO X86InductorQuantizer"
+  }
+}
