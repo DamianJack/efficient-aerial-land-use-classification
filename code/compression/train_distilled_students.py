@@ -271,7 +271,7 @@ def main():
         default=0,
         help="Calibration batches; 0 uses the full validation set.",
     )
-    parser.add_argument("--output-dir", type=Path, default=Path("compression_results"))
+    parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent / "results")
     args = parser.parse_args()
 
     if args.epochs < 1 or args.calibration_batches < 0:

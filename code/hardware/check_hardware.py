@@ -5,7 +5,7 @@ in a second and gives the same answer every time.
 
 Run from the project root:
 
-    python task3_hardware/check_hardware.py
+    python code/hardware/check_hardware.py
 
 Optional:
     --results task2_evaluation/results/results.json
@@ -24,7 +24,7 @@ import csv
 import json
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 REQUIRED_FPS = 20
 MAX_LATENCY_MS = 1000 / REQUIRED_FPS          # 50 ms per image
@@ -211,9 +211,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path,
-                        default=PROJECT_ROOT / "task2_evaluation" / "results" / "results.json")
+                        default=PROJECT_ROOT / "code" / "evaluation" / "results" / "results.json")
     parser.add_argument("--output-dir", type=Path,
-                        default=PROJECT_ROOT / "task3_hardware" / "results")
+                        default=PROJECT_ROOT / "code" / "hardware" / "results")
     args = parser.parse_args()
 
     data = json.loads(args.results.read_text(encoding="utf-8"))

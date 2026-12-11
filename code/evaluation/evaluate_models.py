@@ -3,7 +3,7 @@
 Run from the project root (the folder that contains
 load_eurosat_dense_checkpoint.py and train_distilled_students.py):
 
-    python task2_evaluation/evaluate_models.py
+    python code/evaluation/evaluate_models.py
 
 Optional settings:
 
@@ -33,8 +33,9 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+COMPRESSION_DIR = PROJECT_ROOT / "code" / "compression"
+sys.path.insert(0, str(COMPRESSION_DIR))
 
 from train_distilled_students import StudentResNet18  # noqa: E402
 
@@ -526,10 +527,10 @@ def plot_confusion(row, classes, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--models-dir", type=Path, default=PROJECT_ROOT / "compression_results")
-    parser.add_argument("--checkpoint", type=Path, default=PROJECT_ROOT / CHECKPOINT_NAME)
+    parser.add_argument("--models-dir", type=Path, default=COMPRESSION_DIR / "results")
+    parser.add_argument("--checkpoint", type=Path, default=PROJECT_ROOT / "models" / CHECKPOINT_NAME)
     parser.add_argument("--output-dir", type=Path,
-                        default=PROJECT_ROOT / "task2_evaluation" / "results")
+                        default=PROJECT_ROOT / "code" / "evaluation" / "results")
     parser.add_argument("--runs", type=int, default=100)
     parser.add_argument("--warmup", type=int, default=20)
     parser.add_argument("--skip-accuracy", action="store_true")
