@@ -1,0 +1,8 @@
+Student w=0.75 (FP32): we give up 3.2 accuracy points and get a model that is 1.8× smaller and needs 1.7× fewer calculations (about 1× smaller per accuracy point lost).
+Student w=0.5 (FP32): we give up 2.4 accuracy points and get a model that is 4.0× smaller and needs 3.8× fewer calculations (about 2× smaller per accuracy point lost).
+Student w=0.25 (FP32): we give up 2.7 accuracy points and get a model that is 16× smaller and needs 13× fewer calculations (about 6× smaller per accuracy point lost).
+Student w=0.125 (FP32): we give up 5.7 accuracy points and get a model that is 63× smaller and needs 44× fewer calculations (about 11× smaller per accuracy point lost).
+Student w=0.75 (INT8): we give up 3.3 accuracy points and get a model that is 7.1× smaller and needs 1.7× fewer calculations (about 2× smaller per accuracy point lost).
+Student w=0.5 (INT8): we give up 2.4 accuracy points and get a model that is 16× smaller and needs 3.8× fewer calculations (about 7× smaller per accuracy point lost).
+Student w=0.25 (INT8): we give up 2.8 accuracy points and get a model that is 63× smaller and needs 13× fewer calculations (about 23× smaller per accuracy point lost).
+Student w=0.125 (INT8): we give up 5.8 accuracy points and get a model that is 247× smaller and needs 44× fewer calculations (about 43× smaller per accuracy point lost).
