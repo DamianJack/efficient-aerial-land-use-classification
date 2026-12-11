@@ -2,10 +2,36 @@
   "baseline": {
     "test_accuracy": 0.9844444444444445,
     "parameters": 11181642,
+    "weight_bytes": 44688128,
     "tensor_bytes": 44765128,
     "macs_per_image": 1813566464
   },
   "students": [
+    {
+      "width": 0.75,
+      "best_validation_accuracy": 0.9604938271604938,
+      "fp32": {
+        "test_accuracy": 0.9528395061728395,
+        "accuracy_change_percentage_points": -3.160493827160493,
+        "parameters": 6294202,
+        "weight_bytes": 25147968,
+        "tensor_bytes": 25205768,
+        "checkpoint_bytes": 25247435,
+        "macs_per_image": 1042259712,
+        "parameter_reduction_percent": 43.709501699303196,
+        "mac_reduction_percent": 42.52983098831717
+      },
+      "int8": {
+        "validation_accuracy": 0.9609876543209876,
+        "test_accuracy": 0.9518518518518518,
+        "calibration_images": 4050,
+        "quantized_weight_bytes": 6286992,
+        "model_state_tensor_bytes": 6344752,
+        "exported_program_bytes": 7913595,
+        "accuracy_change_percentage_points": -3.2592592592592617,
+        "weight_size_reduction_vs_fp32_percent": 75.0
+      }
+    },
     {
       "width": 0.5,
       "best_validation_accuracy": 0.9614814814814815,
@@ -13,6 +39,7 @@
         "test_accuracy": 0.9602469135802469,
         "accuracy_change_percentage_points": -2.4197530864197514,
         "parameters": 2801450,
+        "weight_bytes": 11186560,
         "tensor_bytes": 11225160,
         "checkpoint_bytes": 11266699,
         "macs_per_image": 482896384,
@@ -23,10 +50,11 @@
         "validation_accuracy": 0.9614814814814815,
         "test_accuracy": 0.9604938271604938,
         "calibration_images": 4050,
+        "quantized_weight_bytes": 2796640,
+        "model_state_tensor_bytes": 2835200,
+        "exported_program_bytes": 4403870,
         "accuracy_change_percentage_points": -2.395061728395065,
-        "tensor_bytes": 14021760,
-        "checkpoint_bytes": 15612442,
-        "artifact_size_reduction_vs_fp32_percent": -38.57157273838592
+        "weight_size_reduction_vs_fp32_percent": 75.0
       }
     },
     {
@@ -36,6 +64,7 @@
         "test_accuracy": 0.957283950617284,
         "accuracy_change_percentage_points": -2.716049382716046,
         "parameters": 703386,
+        "weight_bytes": 2803904,
         "tensor_bytes": 2823304,
         "checkpoint_bytes": 2864907,
         "macs_per_image": 135476480,
@@ -46,10 +75,36 @@
         "validation_accuracy": 0.957283950617284,
         "test_accuracy": 0.9565432098765432,
         "calibration_images": 4050,
+        "quantized_weight_bytes": 700976,
+        "model_state_tensor_bytes": 720336,
+        "exported_program_bytes": 2289083,
         "accuracy_change_percentage_points": -2.790123456790128,
-        "tensor_bytes": 3524240,
-        "checkpoint_bytes": 5115020,
-        "artifact_size_reduction_vs_fp32_percent": -78.54052505020232
+        "weight_size_reduction_vs_fp32_percent": 75.0
+      }
+    },
+    {
+      "width": 0.125,
+      "best_validation_accuracy": 0.9323456790123457,
+      "fp32": {
+        "test_accuracy": 0.9279012345679012,
+        "accuracy_change_percentage_points": -5.654320987654327,
+        "parameters": 177362,
+        "weight_bytes": 704608,
+        "tensor_bytes": 714408,
+        "checkpoint_bytes": 755467,
+        "macs_per_image": 41245312,
+        "parameter_reduction_percent": 98.41381078020562,
+        "mac_reduction_percent": 97.72573474318503
+      },
+      "int8": {
+        "validation_accuracy": 0.9323456790123457,
+        "test_accuracy": 0.9271604938271605,
+        "calibration_images": 4050,
+        "quantized_weight_bytes": 176152,
+        "model_state_tensor_bytes": 185912,
+        "exported_program_bytes": 1754456,
+        "accuracy_change_percentage_points": -5.728395061728397,
+        "weight_size_reduction_vs_fp32_percent": 75.0
       }
     }
   ],
@@ -71,8 +126,10 @@
     "batch_size": 64,
     "num_workers": 2,
     "widths": [
+      0.75,
       0.5,
-      0.25
+      0.25,
+      0.125
     ],
     "epochs": 15,
     "learning_rate": 0.001,
@@ -81,6 +138,6 @@
     "seed": 42,
     "quantization": "static int8; validation-set calibration",
     "calibration_batches": "all",
-    "backend": "TorchAO X86InductorQuantizer"
+    "backend": "TorchAO x86 InductorQuantizer"
   }
 }

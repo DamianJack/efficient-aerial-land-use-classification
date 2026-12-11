@@ -3,6 +3,7 @@
 import argparse
 import copy
 import json
+import platform
 from pathlib import Path
 
 import torch
@@ -135,13 +136,9 @@ def distill(width, args, teacher, train_loader, val_loader, num_classes, device)
     return student.eval(), best_accuracy
 
 
-def quantize_static(model, loader, image_size, batches, max_batch_size):
+def quantize_static(model, loader, image_size, batches, max_batch_size, backend):
     from torchao.quantization.pt2e import move_exported_model_to_eval
     from torchao.quantization.pt2e.quantize_pt2e import convert_pt2e, prepare_pt2e
-    from torchao.quantization.pt2e.quantizer.x86_inductor_quantizer import (
-        X86InductorQuantizer,
-        get_default_x86_inductor_quantization_config,
-    )
 
     sample = torch.zeros(2, 3, image_size, image_size)
     batch_dim = torch.export.Dim("batch", min=1, max=max_batch_size)
@@ -151,8 +148,22 @@ def quantize_static(model, loader, image_size, batches, max_batch_size):
         dynamic_shapes=({0: batch_dim},),
     ).module()
     move_exported_model_to_eval(exported)
-    quantizer = X86InductorQuantizer()
-    quantizer.set_global(get_default_x86_inductor_quantization_config())
+    if backend == "arm":
+        from torchao.quantization.pt2e.quantizer.arm_inductor_quantizer import (
+            ArmInductorQuantizer,
+            get_default_arm_inductor_quantization_config,
+        )
+
+        quantizer = ArmInductorQuantizer()
+        quantizer.set_global(get_default_arm_inductor_quantization_config())
+    else:
+        from torchao.quantization.pt2e.quantizer.x86_inductor_quantizer import (
+            X86InductorQuantizer,
+            get_default_x86_inductor_quantization_config,
+        )
+
+        quantizer = X86InductorQuantizer()
+        quantizer.set_global(get_default_x86_inductor_quantization_config())
     prepared = prepare_pt2e(exported, quantizer)
     calibrated_images = 0
     with torch.inference_mode():
@@ -163,7 +174,16 @@ def quantize_static(model, loader, image_size, batches, max_batch_size):
             calibrated_images += images.size(0)
     if not calibrated_images:
         raise RuntimeError("The validation loader provided no calibration images.")
-    return convert_pt2e(prepared), calibrated_images
+    quantized = convert_pt2e(prepared)
+    used_attributes = {
+        node.target for node in quantized.graph.nodes if node.op == "get_attr"
+    }
+    # PT2E retains original float parameters that the converted graph no longer reads.
+    for name, _ in list(quantized.named_parameters()):
+        if name.endswith(".weight") and name not in used_attributes:
+            module_name, _, parameter_name = name.rpartition(".")
+            delattr(quantized.get_submodule(module_name), parameter_name)
+    return quantized, calibrated_images
 
 
 def tensor_bytes(model):
@@ -172,6 +192,32 @@ def tensor_bytes(model):
         for value in model.state_dict().values()
         if isinstance(value, torch.Tensor)
     )
+
+
+def weight_bytes(model):
+    return sum(
+        layer.weight.numel() * layer.weight.element_size()
+        for layer in model.modules()
+        if isinstance(layer, (nn.Conv2d, nn.Linear))
+    )
+
+
+def int8_weight_bytes(model):
+    weights = [
+        value
+        for value in model.state_dict().values()
+        if isinstance(value, torch.Tensor) and value.dtype == torch.int8
+    ]
+    if not weights:
+        raise RuntimeError("The converted model contains no int8 weight tensors.")
+    return sum(value.numel() * value.element_size() for value in weights)
+
+
+def resolve_quantization_backend(requested):
+    if requested != "auto":
+        return requested
+    machine = platform.machine().lower()
+    return "arm" if machine.startswith("arm") or machine == "aarch64" else "x86"
 
 
 def macs_per_image(model, image_size):
@@ -205,12 +251,20 @@ def macs_per_image(model, image_size):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--widths", nargs="+", type=float, default=[0.5, 0.25])
+    parser.add_argument(
+        "--widths", nargs="+", type=float, default=[0.75, 0.5, 0.25, 0.125]
+    )
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--learning-rate", type=float, default=0.001)
     parser.add_argument("--temperature", type=float, default=4.0)
     parser.add_argument("--alpha", type=float, default=0.5)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--quantization-backend",
+        choices=("auto", "x86", "arm"),
+        default="auto",
+        help="Quantizer target; auto uses the current CPU architecture.",
+    )
     parser.add_argument(
         "--calibration-batches",
         type=int,
@@ -229,12 +283,14 @@ def main():
 
     import load_eurosat_dense_checkpoint as dense
 
+    backend = resolve_quantization_backend(args.quantization_backend)
     teacher, device = dense.model.eval(), dense.DEVICE
     image_size = dense.image_size
     args.output_dir.mkdir(parents=True, exist_ok=True)
     baseline = {
         "test_accuracy": evaluate(teacher, dense.test_loader, device),
         "parameters": sum(p.numel() for p in teacher.parameters()),
+        "weight_bytes": weight_bytes(teacher),
         "tensor_bytes": tensor_bytes(teacher),
         "macs_per_image": macs_per_image(teacher, image_size),
     }
@@ -260,6 +316,7 @@ def main():
         fp32_accuracy = evaluate(student, dense.test_loader, "cpu")
         student_parameters = sum(p.numel() for p in student.parameters())
         fp32_macs = macs_per_image(student, image_size)
+        fp32_weight_bytes = weight_bytes(student)
         fp32_tensor_bytes = tensor_bytes(student)
         quantized, calibration_images = quantize_static(
             student,
@@ -267,7 +324,9 @@ def main():
             image_size,
             args.calibration_batches,
             dense.BATCH_SIZE,
+            backend,
         )
+        quantized_weights_bytes = int8_weight_bytes(quantized)
         int8_val_accuracy = evaluate(
             quantized, dense.val_loader, "cpu", set_eval=False
         )
@@ -292,6 +351,7 @@ def main():
                     fp32_accuracy - baseline["test_accuracy"]
                 ) * 100,
                 "parameters": student_parameters,
+                "weight_bytes": fp32_weight_bytes,
                 "tensor_bytes": fp32_tensor_bytes,
                 "checkpoint_bytes": fp32_path.stat().st_size,
                 "macs_per_image": fp32_macs,
@@ -306,13 +366,14 @@ def main():
                 "validation_accuracy": int8_val_accuracy,
                 "test_accuracy": int8_accuracy,
                 "calibration_images": calibration_images,
+                "quantized_weight_bytes": quantized_weights_bytes,
+                "model_state_tensor_bytes": tensor_bytes(quantized),
+                "exported_program_bytes": int8_path.stat().st_size,
                 "accuracy_change_percentage_points": (
                     int8_accuracy - baseline["test_accuracy"]
                 ) * 100,
-                "tensor_bytes": tensor_bytes(quantized),
-                "checkpoint_bytes": int8_path.stat().st_size,
-                "artifact_size_reduction_vs_fp32_percent": (
-                    1 - int8_path.stat().st_size / fp32_path.stat().st_size
+                "weight_size_reduction_vs_fp32_percent": (
+                    1 - quantized_weights_bytes / fp32_weight_bytes
                 ) * 100,
             },
         })
@@ -332,7 +393,7 @@ def main():
         "seed": args.seed,
         "quantization": "static int8; validation-set calibration",
         "calibration_batches": args.calibration_batches or "all",
-        "backend": "TorchAO X86InductorQuantizer",
+        "backend": f"TorchAO {backend} InductorQuantizer",
     }
     report = args.output_dir / "metrics.json"
     report.write_text(json.dumps(results, indent=2), encoding="utf-8")
