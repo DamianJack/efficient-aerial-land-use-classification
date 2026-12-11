@@ -1,14 +1,77 @@
 # Efficient Aerial Land-Use Classification
 
-## Model Compression
+Computer Vision Portfolio 2, Assignment 2 (Prof. Dr. Dominik Seuß, THWS).
 
-### Objective
+The provided ResNet-18 classifies EuroSAT aerial images into 10 land-use classes with 98.44 % test accuracy, but it was built without edge-deployment constraints. This project:
+
+1. **Task 1 – Model compression:** trains smaller students by knowledge distillation and quantizes them to INT8 (`code/compression/`).
+2. **Task 2 – Accuracy–efficiency trade-off:** compares every compressed model with the original on quality and efficiency (`code/evaluation/`).
+3. **Task 3 – Edge hardware selection:** checks every model against the three candidate devices (`code/hardware/`).
+
+## Repository structure
+
+```
+efficient-aerial-land-use-classification/
+├── README.md
+├── requirements.txt
+├── data/                      # EuroSAT, downloaded automatically (not in Git)
+├── models/
+│   └── eurosat_resnet18_dense_student_checkpoint.pt   # provided original model
+├── code/
+│   ├── compression/           # Task 1
+│   │   ├── load_eurosat_dense_checkpoint.py
+│   │   ├── train_distilled_students.py
+│   │   └── results/           # student models (FP32 .pt, INT8 .pt2) + metrics.json
+│   ├── evaluation/            # Task 2
+│   │   ├── evaluate_models.py
+│   │   └── results/           # tables, charts, confusion matrices, results.json
+│   └── hardware/              # Task 3
+│       ├── check_hardware.py
+│       └── results/           # hardware_fit.csv / .json / _table.png
+└── report/                    # notes, slides, contribution statement
+```
+
+## Setup
+
+Tested with Python 3.11 on macOS (Apple Silicon).
+
+```bash
+conda create -n cv2 python=3.11 -y
+conda activate cv2
+pip install -r requirements.txt
+```
+
+The EuroSAT dataset (about 90 MB) is downloaded into `data/` on the first run.
+
+## How to run
+
+All commands are run from the project root, in this order:
+
+```bash
+# Task 1: train and quantize the students (long; results are already in the repo)
+python code/compression/train_distilled_students.py
+
+# Task 2: measure all models (about 10-15 min on a laptop)
+python code/evaluation/evaluate_models.py
+
+# Task 3: check every model against the three devices (about 1 s)
+python code/hardware/check_hardware.py
+```
+
+Task 2 reads the models from `code/compression/results/`. Task 3 reads Task 2's `results.json`, so run Task 2 first. Neither Task 2 nor Task 3 trains anything, so repeated runs give the same numbers (only latency varies slightly).
+
+---
+
+## Task 1: Model compression
+
+
+#### Objective
 
 This experiment compresses the supplied EuroSAT ResNet-18 while measuring the trade-off between predictive accuracy, model size, and computation. The dense checkpoint is kept unchanged as both the teacher and the baseline. The script trains smaller student models and then produces a static int8 version of each student.
 
 **Pipeline:** dense ResNet-18 teacher → narrower students trained by knowledge distillation → best student selected using validation accuracy → static int8 quantization calibrated on validation images → teacher, FP32 students, and int8 students evaluated on the test split.
 
-### Input resolution
+#### Input resolution
 
 The supplied checkpoint specifies 224 × 224 inputs, and the loader resizes EuroSAT's 64 × 64 images to that size. This experiment retains 224 × 224 so the teacher and compressed models use the checkpoint's expected preprocessing and their accuracy comparisons remain meaningful. Upscaling adds no image detail: for the same network, 224 × 224 requires approximately \((224/64)^2 = 12.25\) times as much spatial convolution work as 64 × 64. The reported MACs therefore describe the checkpoint's 224 × 224 setting; a 64 × 64 deployment should be evaluated as a separate experiment, including re-evaluation or retraining at that resolution.
 
@@ -17,7 +80,7 @@ The pipeline combines two compression steps:
 1. **Knowledge distillation with narrower students** reduces the number of channels in the ResNet-18 stages, lowering parameter count and convolution computation. The teacher's output probabilities also provide a learning signal in addition to the ground-truth labels.
 2. **Post-training static int8 quantization (PTQ)** quantizes the trained student using activation ranges measured on validation images. This reduces numerical precision and can reduce storage and inference cost on compatible hardware.
 
-### Why these techniques?
+#### Why these techniques?
 
 Channel width reduction gives a smaller *dense* network. This is a practical choice for edge hardware because ordinary dense convolution kernels can use the smaller channel dimensions directly. By comparison, unstructured pruning can leave the model's dense tensor shapes and computation unchanged unless sparse storage and sparse kernels are supported; structured pruning also requires care to keep the ResNet residual branches compatible.
 
@@ -27,9 +90,9 @@ Static int8 quantization is added after student training because it does not req
 
 By default, the script selects TorchAO's **ARM Inductor** quantizer on ARM64 hosts and **X86 Inductor** elsewhere. If the deployment target differs from the training host, set `--quantization-backend arm` or `--quantization-backend x86` explicitly. This matters for cross-platform work such as training on a Windows x86 machine for a Raspberry Pi 5. The script evaluates the exported graph eagerly and does not compile it with Inductor, so these accuracy runs do not establish which backend is faster. To measure deployment speed, use a compatible compiled/runtime path on the actual device and benchmark it there.
 
-### Compression procedure
+#### Compression procedure
 
-1. **Load the teacher and fixed EuroSAT splits.** The supplied `load_eurosat_dense_checkpoint.py` reconstructs the ResNet-18 from the checkpoint and provides the train, validation, and test loaders. Training images receive random horizontal/vertical flips and a 15-degree rotation; validation and test images use deterministic resizing and normalization.
+1. **Load the teacher and fixed EuroSAT splits.** The supplied `code/compression/load_eurosat_dense_checkpoint.py` reconstructs the ResNet-18 from the checkpoint and provides the train, validation, and test loaders. Training images receive random horizontal/vertical flips and a 15-degree rotation; validation and test images use deterministic resizing and normalization.
 2. **Train multiple student widths.** The script preserves the ResNet-18 residual-block layout and scales the stage channel counts (64, 128, 256, 512) by each requested width. The default widths 0.75, 0.5, 0.25, and 0.125 produce channels [48, 96, 192, 384], [32, 64, 128, 256], [16, 32, 64, 128], and [8, 16, 32, 64], respectively. Students start with a fresh initialization; the dense teacher provides the distillation targets.
 3. **Optimize a combined loss.** For student logits \(z_s\), teacher logits \(z_t\), temperature \(T\), and soft-target weight \(\alpha\), training uses
 
@@ -45,13 +108,13 @@ By default, the script selects TorchAO's **ARM Inductor** quantizer on ARM64 hos
 5. **Calibrate and quantize each student.** TorchAO PT2E prepares the model, observes validation-set activations, and converts it to a static int8 exported program. By default, calibration uses the full validation set.
 6. **Evaluate and report.** The dense teacher and each FP32/int8 student are evaluated on the fixed test set. `metrics.json` records accuracy and compression measurements so accuracy loss can be compared with the reductions in model complexity and storage.
 
-### Reproduce the experiment
+#### Reproduce the experiment
 
-Run commands from this project directory. Put `eurosat_resnet18_dense_student_checkpoint.pt` beside the scripts. Install a PyTorch/torchvision combination compatible with the machine, then install the TorchAO version used by this experiment:
+Run commands from the project root. The checkpoint is read from `models/eurosat_resnet18_dense_student_checkpoint.pt`. Install a PyTorch/torchvision combination compatible with the machine, then install the TorchAO version used by this experiment:
 
-```powershell
+```bash
 python -m pip install -r requirements.txt
-python train_distilled_students.py --epochs 15 --widths 0.75 0.5 0.25 0.125
+python code/compression/train_distilled_students.py --epochs 15 --widths 0.75 0.5 0.25 0.125
 ```
 
 The EuroSAT dataset is downloaded by the loader if it is not already present. The loader uses the stored split indices and checkpoint preprocessing values. The default configurations and tunable parameters are:
@@ -66,23 +129,23 @@ The EuroSAT dataset is downloaded by the loader if it is not already present. Th
 | `--seed` | `42` | Initializes each student and supports repeatability. |
 | `--quantization-backend` | `auto` | PT2E quantizer target: `auto`, `x86`, or `arm`. Auto-detects the host CPU; specify the target explicitly for cross-compilation/deployment. |
 | `--calibration-batches` | `0` | `0` means all validation batches; a positive number limits calibration. |
-| `--output-dir` | `compression_results` | Folder for student artifacts and metrics. |
+| `--output-dir` | `code/compression/results` | Folder for student artifacts and metrics. |
 
 For example, to use the standard width sweep with a shorter calibration run:
 
-```powershell
-python train_distilled_students.py --epochs 20 --widths 0.75 0.5 0.25 0.125 --temperature 4 --alpha 0.5 --seed 42 --calibration-batches 16
+```bash
+python code/compression/train_distilled_students.py --epochs 20 --widths 0.75 0.5 0.25 0.125 --temperature 4 --alpha 0.5 --seed 42 --calibration-batches 16
 ```
 
 The data loader uses batch size 64 with two workers. Its train/validation/test indices and class ordering come from the supplied checkpoint. For a strict reproducibility report, record the PyTorch, torchvision, TorchAO, and hardware versions used in addition to the command-line arguments.
 
 For an ARM CPU quantization run, select the ARM backend explicitly:
 
-```powershell
-python train_distilled_students.py --epochs 15 --widths 0.75 0.5 0.25 0.125 --quantization-backend arm
+```bash
+python code/compression/train_distilled_students.py --epochs 15 --widths 0.75 0.5 0.25 0.125 --quantization-backend arm
 ```
 
-### Outputs and evaluation
+#### Outputs and evaluation
 
 For each width, the output directory contains:
 
@@ -105,3 +168,70 @@ Interpret `metrics.json` as follows:
 Compare all widths to identify the smallest model whose validation/test accuracy remains acceptable for the application. Then compare each FP32 student with its int8 version to isolate the additional effect of quantization. Use the teacher's measured test accuracy in the generated report as the baseline for comparisons on this exact split.
 
 No experiment results are pre-filled here: the full training command must run to produce real EuroSAT accuracy and compression measurements. For deployment claims, benchmark the selected artifact on the target device, including inference latency and peak memory. If PTQ causes an unacceptable accuracy drop, consider quantization-aware training as a follow-up experiment.
+
+---
+
+## Task 2: Accuracy–efficiency trade-off
+
+`code/evaluation/evaluate_models.py` evaluates the original ResNet-18 and every student found in `code/compression/results/` on the fixed test split (4,050 images).
+
+### Measures and why they are used
+
+| Measure | What it shows | Why |
+|---|---|---|
+| Test accuracy | Share of test images classified correctly | Main quality number; directly comparable to the original 98.44 % |
+| Macro precision / recall / F1 | Average over the 10 classes, each class weighted equally | Reveals if one class degrades, which accuracy can hide |
+| Per-class metrics + confusion matrix | Which classes get confused | Explains where accuracy is lost |
+| Parameters | Number of weights | Model capacity |
+| Deployable weight size | Bytes the device must store (BatchNorm folded; INT8 = 1 byte per weight plus per-channel scale and bias) | Compared with device storage |
+| MACs per image (operations = 2 × MACs) | Compute work for one 224 × 224 image | Hardware-independent; compared with device compute budget |
+| Latency (batch 1) | Median time per image on the development machine | Real-speed sanity check |
+| Peak activation memory | Largest amount of intermediate data alive at once | Compared with device RAM |
+| Pareto flag | Whether another model is both cheaper and more accurate | Identifies sensible candidates |
+
+Notes:
+- The `.pt2` file size is reported but not used for decisions, because it also contains graph metadata and an example input.
+- FP32 latency is measured on the GPU (MPS/CUDA) when available and also on CPU (`latency_cpu_ms` in `results.json`); INT8 runs on CPU only. Compare CPU timings.
+- INT8 can be slower than FP32 on the development Mac, because the exported graph runs eagerly without a compiled INT8 backend. INT8 speed on the target is therefore estimated in Task 3, not taken from these timings.
+
+### Outputs (`code/evaluation/results/`)
+
+- `comparison_table.csv`, `results.json`, `per_class_metrics.csv`
+- `accuracy_vs_size.png`, `accuracy_vs_macs.png` (with Pareto front)
+- `option1_relative_table.png/.csv`, `option2_colored_table.png`, `option3_bars.png`, `option4_headlines.txt` (presentation variants)
+- `confusion_<model>.png` for every model
+
+---
+
+## Task 3: Edge hardware selection
+
+`code/hardware/check_hardware.py` checks every model from Task 2 against the three devices from the assignment, using the five criteria it asks for:
+
+1. **Storage:** deployable weight size vs. memory available for model weights
+2. **Runtime memory:** weights (if RAM is shared) + peak activations + input image + runtime overhead vs. RAM
+3. **Compute:** operations per image vs. the budget at 20 FPS (effective compute rate ÷ 20)
+4. **Numerical precision:** model format (FP32/INT8) vs. device support from the table
+5. **Inference performance:** estimated latency = operations per image ÷ effective compute rate, vs. ≤ 50 ms (batch 1)
+
+Each check is PASS, CONDITIONAL (support is runtime-dependent) or FAIL.
+
+### Assumptions
+
+- Device values are the assignment's design values (not manufacturer peaks).
+- 1 MAC = 2 operations; input is one 3 × 224 × 224 image per inference.
+- Runtime overhead is not given in the table and is assumed: MAX78000 16 KB (firmware, buffers), Raspberry Pi 5 1 GB (OS + Python + PyTorch/ONNX Runtime), Jetson 2 GB (OS + CUDA/TensorRT).
+- Latency is estimated from the compute budget, not measured on the device.
+
+### Outputs (`code/hardware/results/`)
+
+- `hardware_fit.csv`, `hardware_fit.json` (all checks plus the assumptions), `hardware_fit_table.png`
+
+### Final model and device
+
+_To be added: chosen model, chosen device and justification._
+
+---
+
+## Contributions
+
+_To be added (see `report/`)._
