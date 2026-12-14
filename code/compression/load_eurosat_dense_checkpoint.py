@@ -15,8 +15,9 @@ from torch.utils.data import DataLoader, Subset
 from torchvision import datasets, transforms
 from torchvision.models import resnet18
 
-CHECKPOINT_PATH = Path("eurosat_resnet18_dense_student_checkpoint.pt")
-DATA_ROOT = Path("./data")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CHECKPOINT_PATH = PROJECT_ROOT / "models" / "eurosat_resnet18_dense_student_checkpoint.pt"
+DATA_ROOT = PROJECT_ROOT / "data"
 BATCH_SIZE = 64
 NUM_WORKERS = 2
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
